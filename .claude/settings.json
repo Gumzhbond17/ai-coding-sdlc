@@ -43,7 +43,10 @@
       "PowerShell(npm install --save-exact next@16.4.6 eslint-config-next@16.4.6 2>&1 | Select-Object -Last 4; \"install exit=$LASTEXITCODE\"; npx next --version; Select-String -Path node_modules/next/dist/server/config-shared.d.ts -Pattern \"agentUpgrade\" | Select-Object -First 3)",
       "PowerShell(npx tsc --noEmit -p .; \"tsc exit=$LASTEXITCODE\"; npm run lint -- --max-warnings 0 2>&1 | Out-Null; \"lint exit=$LASTEXITCODE\"; npm test 2>&1 | Select-String \"Tests \"; \"test exit=$LASTEXITCODE\"; npm run build 2>&1 | Select-String -Pattern \"Next.js 16|Compiled|SecurityFatalError|Build error|rror\" | Select-Object -First 6; \"build exit=$LASTEXITCODE\")",
       "PowerShell(npx playwright test --reporter=dot 2>&1 | Select-String \"passed|failed|flaky\" | Select-Object -Last 3; \"e2e exit=$LASTEXITCODE\")",
-      "PowerShell(git add package.json package-lock.json next.config.ts; git commit -q -F \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\0c3a67be163f8a87\\\\0f256f82-6c60-4486-975e-841e2215248e\\\\scratchpad\\\\commit-msg.txt\"; \"commit exit=$LASTEXITCODE\"; git log --oneline -3; git status --short)"
+      "PowerShell(git add package.json package-lock.json next.config.ts; git commit -q -F \"C:\\\\Users\\\\THIPPH~1.P\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\0c3a67be163f8a87\\\\0f256f82-6c60-4486-975e-841e2215248e\\\\scratchpad\\\\commit-msg.txt\"; \"commit exit=$LASTEXITCODE\"; git log --oneline -3; git status --short)",
+      "PowerShell(git log --oneline --all --decorate; \"origin/HEAD -> \" + \\(git rev-parse --abbrev-ref origin/HEAD\\); \"origin/main = \" + \\(git rev-parse --short origin/main\\); git reflog show --date=iso origin/main 2>&1 | Select-Object -First 5; git remote -v)",
+      "Bash(git ls-remote *)",
+      "Bash(echo \"remote main: $\\(git ls-remote origin refs/heads/main\\)\")"
     ]
   },
   "hooks": {

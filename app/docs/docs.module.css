@@ -1,0 +1,68 @@
+.root {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head h1 {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.head p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.links {
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+}
+
+.links a {
+  color: var(--link);
+}
+
+/* Swagger UI ships its own sans-serif stack; use the design system fonts, keep code monospace. */
+.root :global(.swagger-ui),
+.root :global(.swagger-ui) :is(h1, h2, h3, h4, h5, p, span, a, button, label, select, input, td, th, div) {
+  font-family: var(--font);
+}
+
+.root :global(.swagger-ui) :is(.info .title, .opblock-tag) {
+  font-family: var(--font-heading);
+}
+
+.root :global(.swagger-ui) :is(code, pre, .microlight, .opblock-summary-path, .opblock-summary-path *, .model, .model *, .prop-format, .parameter__type, .parameter__in) {
+  font-family: Consolas, monaco, monospace;
+}
+
+/* Tailwind preflight strips list markers from the spec's markdown. */
+.root :global(.swagger-ui .markdown ul) {
+  list-style: disc;
+  padding-left: 20px;
+}
+
+.root :global(.swagger-ui .info) {
+  margin: 24px 0;
+}
+
+.root :global(.swagger-ui .scheme-container) {
+  box-shadow: none;
+  padding: 0 0 16px;
+}

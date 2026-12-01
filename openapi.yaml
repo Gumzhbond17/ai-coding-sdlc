@@ -1,0 +1,804 @@
+openapi: 3.1.0
+info:
+  title: Greenly Grocery API
+  version: 0.1.0
+  summary: Storefront API behind the Greenly Grocery Next.js app.
+  description: |
+    Designed from the pages that exist today: the home page (`/`), the product
+    detail page (`/products/{id}`) and the header (search, wishlist, cart).
+
+    **Status.** Implemented on SQLite (`lib/db.ts`, file `data/greenly.db`,
+    seeded from `lib/catalog.ts`): `GET /api/categories`, `/api/brands`,
+    `/api/banners`, `/api/products` and `/api/hello`; the home page and `/search`
+    read the same queries. Everything else is still a design: cart and wishlist
+    live in client-only React context (`app/ui/store-provider.tsx`) and the
+    product detail page reads `lib/catalog.ts`. "Try it out" works for GET only.
+
+    Conventions
+    - Money is an integer number of **cents** plus an ISO 4217 `currency`, so totals never hit floating-point rounding (matches `price` in `lib/catalog.ts`).
+    - Errors use `application/problem+json` (RFC 9457).
+    - Lists are paginated with `page` / `limit` and return `total`.
+    - The cart and wishlist belong to the session cookie `gg_session`; guests get one on first write. Signing in merges the guest cart into the member's.
+servers:
+  - url: http://localhost:3000
+    description: Local dev server (`npm run dev`)
+# Catalog reads are public; operations that need a session or CSRF token override this.
+security: [{}]
+tags:
+  - name: Catalog
+    description: Categories, featured brands and hero banners on the home page.
+  - name: Products
+    description: Product lists, search, detail, reviews and related items.
+  - name: Cart
+    description: Header cart badge and "Add To Cart" on cards and the detail page.
+  - name: Wishlist
+    description: Heart button on cards and the detail page.
+  - name: Account
+    description: New-member sign-up (15% off), sign-in and the account icon.
+  - name: Stock alerts
+    description: The "Notify me when it's back" button on out-of-stock products.
+  - name: System
+    description: Health and samples.
+
+paths:
+  /api/categories:
+    get:
+      tags: [Catalog]
+      operationId: listCategories
+      summary: List categories
+      description: Drives "Browse by Category", the product tabs and the search category select.
+      responses:
+        "200":
+          description: All categories in display order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Category" }
+
+  /api/brands:
+    get:
+      tags: [Catalog]
+      operationId: listFeaturedBrands
+      summary: List featured brand offers
+      description: Cards in the "Featured Brands" carousel.
+      responses:
+        "200":
+          description: Featured brand offers in display order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BrandOffer" }
+
+  /api/banners:
+    get:
+      tags: [Catalog]
+      operationId: listBanners
+      summary: List hero banners
+      description: The main slider and side banner at the top of the home page.
+      responses:
+        "200":
+          description: Active banners.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Banner" }
+
+  /api/products:
+    get:
+      tags: [Products]
+      operationId: listProducts
+      summary: List and search products
+      description: |
+        One endpoint for every product list on the site:
+        - Top Saver Today: `?section=saver`
+        - Best Seller / Just Landing tabs: `?section=best&category=meat`
+        - Header search: `?q=beef&category=meat`
+      parameters:
+        - name: section
+          in: query
+          schema: { $ref: "#/components/schemas/Section" }
+        - name: category
+          in: query
+          description: Category key. Omit for all categories.
+          schema: { type: string, example: fruits }
+        - name: q
+          in: query
+          description: Keyword matched against title and brand.
+          schema: { type: string, maxLength: 100 }
+        - name: featured
+          in: query
+          description: Only products flagged as featured.
+          schema: { type: boolean }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [relevance, price_asc, price_desc, rating, discount]
+            default: relevance
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of matching products. An empty `items` array is a valid result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
+      tags: [Products]
+      operationId: getProduct
+      summary: Get product detail
+      description: Everything the detail page renders above the tabs, plus the Description and Details tab content.
+      responses:
+        "200":
+          description: The product.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/products/{id}/related:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
+      tags: [Products]
+      operationId: listRelatedProducts
+      summary: List related products
+      description: '"You may also like": same category first, then same section; never the product itself.'
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 24, default: 8 }
+      responses:
+        "200":
+          description: Related products.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ProductSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/products/{id}/reviews/summary:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    get:
+      tags: [Products]
+      operationId: getRatingSummary
+      summary: Get rating summary
+      description: Average and 5→1 star breakdown for the Reviews tab.
+      responses:
+        "200":
+          description: Rating summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RatingSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/products/{id}/stock-alerts:
+    parameters:
+      - $ref: "#/components/parameters/ProductId"
+    post:
+      tags: [Stock alerts]
+      operationId: createStockAlert
+      summary: Ask to be emailed when back in stock
+      description: |
+        Sends one email when the product is back, then the alert is deleted.
+        Repeating the request for the same email and product is a no-op, so the
+        response never reveals whether an email was already subscribed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+      responses:
+        "202": { description: Alert stored (or already existed). }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The product is in stock, so there is nothing to wait for.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/cart:
+    get:
+      tags: [Cart]
+      operationId: getCart
+      summary: Get the cart
+      description: Header badge (`count`) and "Your Cart" total.
+      security: [{}, { session: [] }]
+      responses:
+        "200":
+          description: The current cart; empty for a new visitor.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+
+  /api/cart/items:
+    post:
+      tags: [Cart]
+      operationId: addCartItem
+      summary: Add to cart
+      description: Adds `qty` to the line for `productId`, creating it if needed. The line total is capped at the stock left and at 99.
+      security: [{}, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId, qty]
+              properties:
+                productId: { type: integer, minimum: 1, example: 2 }
+                qty: { $ref: "#/components/schemas/Qty" }
+      responses:
+        "200":
+          description: The updated cart. Sets `gg_session` if the visitor had none.
+          headers:
+            Set-Cookie:
+              schema: { type: string, example: gg_session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/OutOfStock" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /api/cart/items/{productId}:
+    parameters:
+      - name: productId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      tags: [Cart]
+      operationId: updateCartItem
+      summary: Set a line's quantity
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty]
+              properties:
+                qty: { $ref: "#/components/schemas/Qty" }
+      responses:
+        "200":
+          description: The updated cart.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/OutOfStock" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [Cart]
+      operationId: removeCartItem
+      summary: Remove a line
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The updated cart.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/wishlist:
+    get:
+      tags: [Wishlist]
+      operationId: getWishlist
+      summary: Get the wishlist
+      description: Header heart badge and the filled state of each heart button.
+      security: [{}, { session: [] }]
+      responses:
+        "200":
+          description: Wishlisted product ids, newest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wishlist" }
+
+  /api/wishlist/{productId}:
+    parameters:
+      - name: productId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    put:
+      tags: [Wishlist]
+      operationId: addToWishlist
+      summary: Add to wishlist
+      description: Idempotent; the heart button calls this when turning on and DELETE when turning off.
+      security: [{}, { session: [] }]
+      responses:
+        "200":
+          description: The updated wishlist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wishlist" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Wishlist]
+      operationId: removeFromWishlist
+      summary: Remove from wishlist
+      description: Idempotent; removing a product that isn't in the list still returns 200.
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The updated wishlist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wishlist" }
+
+  /api/auth/signup:
+    post:
+      tags: [Account]
+      operationId: signUp
+      summary: Sign up as a new member
+      description: |
+        The "15% OFF for new member" form. The server re-validates everything the
+        form checks, hashes the password (argon2id or bcrypt), rate-limits by IP
+        and email, and requires the CSRF header. On success the member is signed
+        in and a single-use 15% coupon is emailed and returned.
+      security: [{ csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "201":
+          description: Member created and signed in.
+          headers:
+            Set-Cookie:
+              schema: { type: string, example: gg_session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member, coupon]
+                properties:
+                  member: { $ref: "#/components/schemas/Member" }
+                  coupon: { $ref: "#/components/schemas/Coupon" }
+        "409":
+          description: Email already registered.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/login:
+    post:
+      tags: [Account]
+      operationId: logIn
+      summary: Sign in
+      security: [{ csrf: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                password: { type: string, format: password, minLength: 8, maxLength: 128 }
+      responses:
+        "200":
+          description: Signed in; the guest cart and wishlist are merged into the member's.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "401":
+          description: Wrong email or password (one message for both, so emails can't be probed).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/logout:
+    post:
+      tags: [Account]
+      operationId: logOut
+      summary: Sign out
+      security: [{ session: [], csrf: [] }]
+      responses:
+        "204": { description: Signed out; the session cookie is cleared. }
+
+  /api/me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: Get the signed-in member
+      description: The account icon in the header.
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The member.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/hello:
+    get:
+      tags: [System]
+      operationId: hello
+      summary: Hello world (implemented)
+      description: Sample route handler in `app/api/hello/route.ts`.
+      responses:
+        "200":
+          description: Greeting.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string, example: "Hello, World!" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: gg_session
+      description: HttpOnly session cookie set by sign-up, sign-in, or the first cart/wishlist write.
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Double-submit token; required on every state-changing auth call.
+
+  parameters:
+    ProductId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, example: 2 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 48, default: 12 }
+
+  responses:
+    BadRequest:
+      description: A query parameter is malformed.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Not signed in.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: No such product (or cart line).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: https://greenly.example/problems/not-found
+            title: Product not found
+            status: 404
+    OutOfStock:
+      description: Not enough stock left for the requested quantity.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - type: object
+                properties:
+                  stockLeft: { type: integer, minimum: 0 }
+          example:
+            type: https://greenly.example/problems/out-of-stock
+            title: Out of stock
+            status: 409
+            stockLeft: 0
+    ValidationFailed:
+      description: The body failed validation; `errors` says which fields and why.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+    TooManyRequests:
+      description: Rate limit hit.
+      headers:
+        Retry-After:
+          schema: { type: integer, description: Seconds to wait. }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, description: Cents., example: 3500 }
+        currency: { type: string, pattern: "^[A-Z]{3}$", example: USD }
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      example: youremail@domain.com
+
+    Qty:
+      type: integer
+      minimum: 1
+      maximum: 99
+      description: Matches the quantity stepper's bounds.
+      example: 1
+
+    Section:
+      type: string
+      enum: [saver, best, new]
+      description: "`saver` = Top Saver Today, `best` = Best Seller, `new` = Just Landing."
+
+    Category:
+      type: object
+      required: [key, name, icon]
+      properties:
+        key: { type: string, example: bread }
+        name: { type: string, example: Breads & Sweets }
+        icon: { type: string, description: Emoji shown as decoration., example: 🥖 }
+
+    BrandOffer:
+      type: object
+      required: [label, title, icon, bg]
+      properties:
+        label: { type: string, example: Snackhouse }
+        title: { type: string, example: New Snacks Release }
+        icon: { type: string, example: 🍿 }
+        bg: { type: string, description: CSS background for the thumbnail., example: "linear-gradient(135deg,#6d3fa8,#a679e0)" }
+        href: { type: string, format: uri-reference, example: /products?q=snackhouse }
+
+    Banner:
+      type: object
+      required: [id, placement, title, cta]
+      properties:
+        id: { type: string, example: summer-juice }
+        placement: { type: string, enum: [main, side] }
+        title: { type: string, example: Active Summer With Juice Milk 300ml }
+        text: { type: string, example: "New arrivals with natural fruits, juice milks, essential for summer." }
+        icons:
+          type: array
+          items: { type: string }
+          example: [🧃, 🥛]
+        cta:
+          type: object
+          required: [label, href]
+          properties:
+            label: { type: string, example: Shop Now }
+            href: { type: string, format: uri-reference, example: /products?section=new }
+
+    Deal:
+      type: object
+      required: [percentOff, endsAt]
+      description: Present only while a sale runs; drives the "Save N%" tag and the countdown.
+      properties:
+        percentOff: { type: integer, minimum: 1, maximum: 99, example: 15 }
+        endsAt: { type: string, format: date-time, example: "2026-10-17T00:00:00+07:00" }
+
+    Stock:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [in_stock, low, out_of_stock]
+          description: "`low` when 5 or fewer are left (\"Only N left\")."
+        left:
+          type: integer
+          minimum: 0
+          description: Units left; absent when stock isn't tracked.
+        allocation:
+          type: integer
+          minimum: 0
+          description: Size of the deal allocation (the "Sold N/M" bar); absent when not tracked.
+        sold: { type: integer, minimum: 0 }
+
+    ProductSummary:
+      type: object
+      description: What a product card shows.
+      required: [id, section, category, brand, title, icon, bg, rating, reviews, unit, price, stock]
+      properties:
+        id: { type: integer, example: 2 }
+        section: { $ref: "#/components/schemas/Section" }
+        category: { type: string, description: Category key., example: meat }
+        brand: { type: string, example: Meat Brand }
+        title: { type: string, example: British Beef Mince (10% Fat) }
+        icon: { type: string, example: 🥩 }
+        bg: { type: string, example: "#fbefef" }
+        rating: { type: integer, minimum: 0, maximum: 5, example: 5 }
+        reviews: { type: integer, minimum: 0, example: 8 }
+        unit: { type: string, example: 500g }
+        price: { $ref: "#/components/schemas/Money" }
+        compareAt:
+          description: Original price, shown struck through.
+          $ref: "#/components/schemas/Money"
+        deal: { $ref: "#/components/schemas/Deal" }
+        stock: { $ref: "#/components/schemas/Stock" }
+        featured: { type: boolean, default: false }
+
+    ProductDetail:
+      allOf:
+        - $ref: "#/components/schemas/ProductSummary"
+        - type: object
+          required: [sku, categoryName, gallery]
+          properties:
+            sku: { type: string, example: GR-MEAT-0002 }
+            categoryName: { type: string, example: Raw Meats }
+            description: { type: string, example: Sourced from trusted farms and cut fresh for every order. }
+            storage: { type: string, example: Keep refrigerated at 0–4°C; use by the date on pack. }
+            gallery:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [icon, label]
+                properties:
+                  icon: { type: string, example: 🥩 }
+                  label: { type: string, example: product }
+
+    ProductPage:
+      type: object
+      required: [items, page, limit, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProductSummary" }
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 12 }
+        total: { type: integer, example: 5 }
+
+    RatingSummary:
+      type: object
+      required: [average, count, breakdown]
+      properties:
+        average: { type: number, minimum: 0, maximum: 5, example: 4.6 }
+        count: { type: integer, example: 8 }
+        breakdown:
+          type: array
+          description: Always five rows, 5 stars first; counts add up to `count`.
+          minItems: 5
+          maxItems: 5
+          items:
+            type: object
+            required: [stars, count]
+            properties:
+              stars: { type: integer, minimum: 1, maximum: 5 }
+              count: { type: integer, minimum: 0 }
+
+    CartLine:
+      type: object
+      required: [product, qty, lineTotal]
+      properties:
+        product: { $ref: "#/components/schemas/ProductSummary" }
+        qty: { $ref: "#/components/schemas/Qty" }
+        lineTotal: { $ref: "#/components/schemas/Money" }
+
+    Cart:
+      type: object
+      required: [items, count, subtotal, discount, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CartLine" }
+        count: { type: integer, description: Sum of quantities (header badge)., example: 3 }
+        subtotal: { $ref: "#/components/schemas/Money" }
+        discount:
+          description: Member coupon discount; zero when none applies.
+          $ref: "#/components/schemas/Money"
+        total: { $ref: "#/components/schemas/Money" }
+
+    Wishlist:
+      type: object
+      required: [productIds]
+      properties:
+        productIds:
+          type: array
+          uniqueItems: true
+          items: { type: integer }
+          example: [2, 12]
+
+    SignupRequest:
+      type: object
+      required: [email, password, password_confirmation]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        password: { type: string, format: password, minLength: 8, maxLength: 128, writeOnly: true }
+        password_confirmation:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must equal `password`.
+
+    Member:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id: { type: string, example: mem_01J9Z3 }
+        email: { $ref: "#/components/schemas/Email" }
+        createdAt: { type: string, format: date-time }
+
+    Coupon:
+      type: object
+      required: [code, percentOff, singleUse]
+      properties:
+        code: { type: string, example: WELCOME15-7K2Q }
+        percentOff: { type: integer, example: 15 }
+        singleUse: { type: boolean, example: true }
+        expiresAt: { type: string, format: date-time }
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    ValidationProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field: { type: string, example: password }
+                  message: { type: string, example: Password must be at least 8 characters. }
+      example:
+        type: https://greenly.example/problems/validation
+        title: Validation failed
+        status: 422
+        errors:
+          - field: password_confirmation
+            message: Passwords do not match.

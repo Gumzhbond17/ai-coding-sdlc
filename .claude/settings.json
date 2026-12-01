@@ -1,0 +1,61 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wc -l lib/*.ts app/api/*/route.ts)",
+      "Bash(sort -k6)",
+      "PowerShell(Remove-Item -LiteralPath \"d:\\\\AI Coding Agent SDLC\\\\ai-coding-sdlc\\\\hello.js\" -Confirm:$false)",
+      "WebFetch(domain:www.aihero.dev)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Edit(/.claude/skills/grill-me/**)",
+      "Edit(/.claude/skills/grilling/**)",
+      "PowerShell(npm run lint -- --max-warnings 0; \"exit=$LASTEXITCODE\")",
+      "PowerShell(npm test 2>&1)",
+      "PowerShell($env:CLAUDE_PROJECT_DIR = \\(Get-Location\\).Path; '{\"tool_input\":{\"command\":\"gi' + 't commit -m x\"}}' | node .claude/hooks/pre-commit-gate.mjs 2>&1 | Select-Object -Last 6; \"exit=$LASTEXITCODE\")",
+      "PowerShell($env:CLAUDE_PROJECT_DIR = 'd:\\\\AI Coding Agent SDLC\\\\ai-coding-sdlc'; '{\"tool_input\":{\"command\":\"gi' + 't commit -m x\"}}' | node .claude/hooks/pre-commit-gate.mjs 2>&1 | Select-Object -Last 6; \"commit exit=$LASTEXITCODE\"; '{\"tool_input\":{\"command\":\"ls\"}}' | node .claude/hooks/pre-commit-gate.mjs; \"ls exit=$LASTEXITCODE\")",
+      "PowerShell(npm install -D @playwright/test@latest 2>&1)",
+      "PowerShell(npx playwright --version)",
+      "PowerShell(npx playwright install chromium 2>&1)",
+      "PowerShell(npx playwright test 2>&1)",
+      "PowerShell(npx playwright test 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings\" } | Select-Object -Last 60)",
+      "PowerShell(npm run build 2>&1 | Select-String -Pattern \"SecurityFatalError|Compiled|Build error|Route \\\\\\(app\\\\\\)\" | Select-Object -First 5; \"build exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright test 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings|WebServer\" } | Select-Object -Last 30; \"e2e exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright test 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings|WebServer\" } | Select-Object -Last 25; \"e2e exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright test --repeat-each=3 --reporter=dot 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings|WebServer\" } | Select-Object -Last 4; \"repeat exit=$LASTEXITCODE\"; npx playwright test --reporter=list,html 2>&1 | Select-String \"passed|failed\" | Select-Object -Last 2; npm run lint -- --max-warnings 0 2>&1 | Select-Object -Last 3; \"lint exit=$LASTEXITCODE\"; npm test 2>&1 | Select-String \"Test Files|Tests \" ; \"test exit=$LASTEXITCODE\"; npx tsc --noEmit -p .; \"tsc exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright test 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings|WebServer\" } | Select-Object -Last 22; \"exit=$LASTEXITCODE\"; Test-Path playwright-report/index.html)",
+      "PowerShell(npx playwright test --reporter=line 2>&1)",
+      "PowerShell(cmd /c \"node -e \"\"process.exit\\(require\\('fs'\\).existsSync\\('.next/BUILD_ID'\\) ? 0 : 1\\)\"\" && echo has-build || echo no-build\")",
+      "PowerShell(npx playwright test --reporter=list 2>&1 | Where-Object { $_ -notmatch \"NO_COLOR|trace-warnings|WebServer\\\\] \\\\\\(\" } | Select-Object -Last 22; \"exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright test 2>&1 | Select-String \"passed|failed\" | Select-Object -Last 2; \"e2e exit=$LASTEXITCODE\"; npm run lint -- --max-warnings 0 2>&1 | Out-Null; \"lint exit=$LASTEXITCODE\"; npm test 2>&1 | Select-String \"Tests \"; \"test exit=$LASTEXITCODE\")",
+      "PowerShell(npx playwright show-report)",
+      "PowerShell(Get-NetTCPConnection -State Listen -LocalPort 9323,3100,3101 -ErrorAction SilentlyContinue | Select-Object LocalPort,OwningProcess; \"check done\")",
+      "PowerShell(git --version; \"name=\" + \\(git config --global user.name\\); \"email set=\" + [bool]\\(git config --global user.email\\); Get-ChildItem -Force -Name | Sort-Object; \"--- graphify-out size MB:\"; [math]::Round\\(\\(\\(Get-ChildItem graphify-out -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum\\).Sum/1MB\\),2\\); \"--- settings.local.json:\"; Get-Content .claude/settings.local.json -TotalCount 30)",
+      "PowerShell(git init -b main; git add -A; \"files staged: \" + \\(git diff --cached --name-only | Measure-Object -Line\\).Lines; git diff --cached --name-only | Select-String -Pattern '\\(^|/\\)\\\\.env|settings\\\\.local|\\\\.pem$|/data/|node_modules|\\\\.next/|graphify-out|reports/|playwright-report' ; \"--- top-level dirs staged:\"; git diff --cached --name-only | ForEach-Object { \\($_ -split '/'\\)[0] } | Sort-Object -Unique)",
+      "PowerShell(git rm -r --cached -q .)",
+      "PowerShell(git commit --allow-empty -q -m \"chore: empty root commit \\(security-review baseline\\)\")",
+      "PowerShell(git update-ref refs/remotes/origin/main HEAD)",
+      "PowerShell(git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main)",
+      "PowerShell(\"files in HEAD: \" + \\(git ls-tree -r --name-only HEAD | Measure-Object -Line\\).Lines; \"staged now: \" + \\(git diff --cached --name-only | Measure-Object -Line\\).Lines; git status --short | Select-Object -First 5)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-dangerous-commands.mjs\"",
+            "timeout": 10,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/pre-commit-gate.mjs\"",
+            "timeout": 600,
+            "statusMessage": "Running npm run lint + npm test before commit..."
+          }
+        ]
+      }
+    ]
+  }
+}
